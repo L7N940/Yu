@@ -1,4 +1,5 @@
 #import "Core.h"
+#import "Menu.h"
 #import <UIKit/UIKit.h>
 #import <QuartzCore/QuartzCore.h>
 #include <stdint.h>
@@ -87,7 +88,7 @@ static Vector3 slot[3];
 static double lastTick, lastFire, lastRefresh;
 static const Vector3 UP = {0, 1, 0};
 static bool lastNoclip;
-static CADisplayLink *link;
+static CADisplayLink *gLink;
 
 static Il2CppObject* FindLocal(void) {
     if (!k_Player || !m_find || !i_field || !i_off) return NULL;
@@ -401,8 +402,8 @@ void Core_Start(void) {
         [Menu show];
 
         rdy = true;
-        link = [CADisplayLink displayLinkWithTarget:[Ticker new] selector:@selector(tick)];
-        [link addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
+        gLink = [CADisplayLink displayLinkWithTarget:[Ticker new] selector:@selector(tick)];
+        [gLink addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
     });
 }
 
