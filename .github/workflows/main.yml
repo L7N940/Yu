@@ -1,0 +1,49 @@
+name: Build
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          brew install ldid xz || true
+          git clone --recursive --depth 1 https://github.com/theos/theos.git $HOME/theos
+          curl -sL https://github.com/theos/sdks/archive/master.zip -o s.zip
+          unzip -q s.zip && mkdir -p $HOME/theos/sdks && mv sdks-master/*.sdk $HOME/theos/sdks/ || true
+          echo "THEOS=$HOME/theos" >> $GITHUB_ENV
+
+      - name: Dobby
+        run: |
+          mkdir -p vendor/dobby/lib vendor/dobby/include
+          curl -sL https://github.com/jmpews/Dobby/releases/download/latest/dobby-iphoneos-all.tar.gz -o d.tgz
+          tar xzf d.tgz -C vendor/dobby
+          A=$(find vendor/dobby -name "*.a" -path "*arm64*" ! -path "*arm64e*" | head -1)
+          B=$(find vendor/dobby -name "*.a" -path "*arm64e*" | head -1)
+          if [ -n "$B" ]; then lipo -create "$A" "$B" -output vendor/dobby/lib/libdobby.a
+          else cp "$A" vendor/dobby/lib/libdobby.a; fi
+          H=$(find vendor/dobby -name "dobby.h" | head -1)
+          cp -R "$(dirname "$H")"/* vendor/dobby/include/
+          ls -l vendor/dobby/lib vendor/dobby/include
+
+      - name: Build
+        run: |
+          make clean || true
+          make FINALPACKAGE=1
+
+      - name: Package
+        run: |
+          mkdir -p dist
+          F=$(find .theos -name "BNGMenu.dylib" | head -1)
+          cp "$F" dist/BNGMenu.dylib
+          ldid -S dist/BNGMenu.dylib
+          file dist/BNGMenu.dylib
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BNGMenu
+          path: dist/BNGMenu.dylib
