@@ -1,6 +1,19 @@
 #import "Menu.h"
 #import "Core.h"
 
+@interface PassView : UIView @end
+@implementation PassView
+- (UIView *)hitTest:(CGPoint)p withEvent:(UIEvent *)e {
+    UIView *v = [super hitTest:p withEvent:e];
+    return v == self ? nil : v;
+}
+@end
+
+@interface PassVC : UIViewController @end
+@implementation PassVC
+- (void)loadView { self.view = [[PassView alloc] initWithFrame:[UIScreen mainScreen].bounds]; }
+@end
+
 @interface VSwitch : UIControl
 @property (nonatomic) BOOL on;
 @property (nonatomic, copy) void (^cb)(BOOL);
@@ -36,6 +49,12 @@
 + (void)t1; + (void)t2; + (void)t3; + (void)t4;
 + (void)up; + (void)down;
 + (void)s0; + (void)l0; + (void)s1; + (void)l1; + (void)s2; + (void)l2;
++ (void)tab:(int)t;
++ (void)build;
++ (void)open;
++ (void)backTap;
++ (void)closeTap;
++ (void)drag:(UIPanGestureRecognizer *)g;
 @end
 
 @implementation Menu
@@ -49,10 +68,11 @@ static CGFloat Y;
 
 + (void)show {
     dispatch_async(dispatch_get_main_queue(), ^{
+        if (W) return;
         W = [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
         W.windowLevel = UIWindowLevelAlert + 200;
         W.backgroundColor = UIColor.clearColor;
-        W.rootViewController = [UIViewController new];
+        W.rootViewController = [PassVC new];
         W.hidden = NO;
 
         orb = [UIButton buttonWithType:UIButtonTypeCustom];
