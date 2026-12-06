@@ -7,8 +7,6 @@
 #include <dlfcn.h>
 #include <math.h>
 
-#define SAFE_MODE 0
-
 extern "C" int DobbyHook(void *address, void *fake_func, void **out_origin_func);
 
 CheatState gC = { .speedMul = 2.0f, .aimFov = 40.0f, .aimSmooth = 14.0f,
@@ -38,10 +36,12 @@ static bool rdy;
 static void *S(const char *n) { void *p = lib ? dlsym(lib, n) : NULL; return p ? p : dlsym(RTLD_DEFAULT, n); }
 #define B(x) x = (__typeof__(x))S(#x)
 
+static void ST(NSString *s) { dispatch_sync(dispatch_get_main_queue(), ^{ [Menu status:s]; }); }
+
 static Il2CppImage* Img(const char *n) {
     size_t c = 0;
     Il2CppDomain *d = i_domain ? i_domain() : NULL;
-    if (!d || !i_asm) return NULL;
+    if (!d || !i_asm || !i_img || !i_img_name) return NULL;
     const Il2CppAssembly **a = i_asm(d, &c);
     for (size_t i = 0; i < c; i++) {
         Il2CppImage *im = i_img(a[i]);
@@ -93,7 +93,7 @@ static bool lastNoclip;
 static CADisplayLink *gLink;
 
 static Il2CppObject* FindLocal(void) {
-    if (!k_Player || !m_find || !i_field || !i_off) return NULL;
+    if (!k_Player || !m_find || !i_field || !i_off || !i_c_type || !i_t_obj) return NULL;
     Il2CppObject *t = i_t_obj(i_c_type(k_Player));
     Il2CppArray *a = ((Il2CppArray*(*)(void*,void*))m_find)(NULL, t);
     if (!a || a->max_length == 0) return NULL;
@@ -116,8 +116,8 @@ static void Refresh(void) {
     if (!p || p == me) return;
     me = p;
     myTr = ((void*(*)(void*))m_tr)(p);
-    if (m_getc && k_Coll) myColl = ((void*(*)(void*,void*))m_getc)(p, i_t_obj(i_c_type(k_Coll)));
-    if (m_getc && k_Rend) myRend = ((void*(*)(void*,void*))m_getc)(p, i_t_obj(i_c_type(k_Rend)));
+    if (m_getc && k_Coll && i_c_type && i_t_obj) myColl = ((void*(*)(void*,void*))m_getc)(p, i_t_obj(i_c_type(k_Coll)));
+    if (m_getc && k_Rend && i_c_type && i_t_obj) myRend = ((void*(*)(void*,void*))m_getc)(p, i_t_obj(i_c_type(k_Rend)));
 }
 
 @interface EspBox : UIView
@@ -307,19 +307,21 @@ static void hook_jump(void *s) {
 }
 
 void Core_Start(void) {
-#if SAFE_MODE
     dispatch_async(dispatch_get_main_queue(), ^{ [Menu show]; });
-    return;
-#endif
+    usleep(400000);
 
+    ST(@"1 dlopen");
     lib = dlopen("@executable_path/Frameworks/UnityFramework.framework/UnityFramework", RTLD_NOW);
     if (!lib) lib = dlopen("UnityFramework", RTLD_NOW);
-    if (!lib) return;
+    if (!lib) { ST(@"1 dlopen FAIL"); return; }
+
+    ST(@"2 symbols");
     B(i_domain); B(i_asm); B(i_img); B(i_img_name); B(i_img_count); B(i_img_class); B(i_class);
     B(i_method); B(i_methods); B(i_m_name); B(i_m_params); B(i_c_name); B(i_c_type); B(i_t_obj);
     B(i_attach); B(i_field); B(i_off);
-    if (!i_domain || !i_asm) return;
+    if (!i_domain || !i_asm || !i_class) { ST(@"2 symbols FAIL"); return; }
 
+    ST(@"3 domain wait");
     Il2CppImage *core = NULL, *ac = NULL;
     for (int i = 0; i < 900; i++) {
         if (i_domain() && i_attach) { Il2CppDomain *d = i_domain(); if (d) i_attach(d); }
@@ -328,8 +330,9 @@ void Core_Start(void) {
         if (core && ac) break;
         usleep(100000);
     }
-    if (!core || !ac) return;
+    if (!core || !ac) { ST(@"3 domain FAIL"); return; }
 
+    ST(@"4 classes");
     k_Tr = i_class(core, "UnityEngine", "Transform");
     k_Comp = i_class(core, "UnityEngine", "Component");
     k_Coll = i_class(core, "UnityEngine", "Collider");
@@ -356,6 +359,7 @@ void Core_Start(void) {
     m_setFps = M(k_App, "set_targetFrameRate", 1);
     m_setTS = M(k_Time, "set_timeScale", 1);
 
+    ST(@"5 player class");
     const char *pc[] = {"LocalPlayer","PlayerController","Player","Character","FPController","BP_Player","Hero"};
     for (int i = 0; i < 7 && !k_Player; i++) k_Player = i_class(ac, "", pc[i]);
     if (!k_Player) k_Player = i_class(ac, "Game", "Player");
@@ -369,6 +373,8 @@ void Core_Start(void) {
         if (!m_getHp) m_getHp = M(k_Player, "get_Health", 0);
         m_getMaxHp = M(k_Player, "get_maxHealth", 0);
     }
+
+    ST(@"6 weapon scan");
     m_ammo = FindM("Weapon", "get_ammo", 0);
     m_reload = FindM("Weapon", "Reload", 0);
     m_recoil = FindM("Weapon", "Recoil", 1);
@@ -379,22 +385,34 @@ void Core_Start(void) {
     m_canBuild = FindM("Build", "CanBuild", 0);
     m_material = FindM("Build", "get_material", 0);
 
-    if (m_sp && m_gp) { o_gp = m_gp; if (DobbyHook(m_sp, (void*)hook_sp, &o_sp) != 0) o_sp = m_sp; }
-    else o_gp = m_gp;
+    ST(@"7 hooks");
+    o_gp = m_gp;
+    if (m_sp && m_gp) { if (DobbyHook(m_sp, (void*)hook_sp, &o_sp) != 0) o_sp = m_sp; }
+    ST(@"7.1");
     if (m_ammo) DobbyHook(m_ammo, (void*)hook_ammo, &o_ammo);
+    ST(@"7.2");
     if (m_getHp) DobbyHook(m_getHp, (void*)hook_hp, &o_hp);
+    ST(@"7.3");
     if (m_reload) DobbyHook(m_reload, (void*)hook_reload, &o_reload);
+    ST(@"7.4");
     if (m_recoil) DobbyHook(m_recoil, (void*)hook_recoil, &o_recoil);
+    ST(@"7.5");
     if (m_spread) DobbyHook(m_spread, (void*)hook_spread, &o_spread);
+    ST(@"7.6");
     if (m_dmg) DobbyHook(m_dmg, (void*)hook_dmg, &o_dmg);
+    ST(@"7.7");
     if (m_fire) DobbyHook(m_fire, (void*)hook_fire, &o_fire);
+    ST(@"7.8");
     if (m_jump) DobbyHook(m_jump, (void*)hook_jump, &o_jump);
+    ST(@"7.9");
     if (m_canBuild) DobbyHook(m_canBuild, (void*)hook_build, &o_canBuild);
+    ST(@"7.10");
     if (m_material) DobbyHook(m_material, (void*)hook_material, &o_material);
 
+    ST(@"8 ui");
     boxes = [NSMutableArray array];
 
-    dispatch_async(dispatch_get_main_queue(), ^{
+    dispatch_sync(dispatch_get_main_queue(), ^{
         UIWindow *kw = nil;
         for (UIScene *s in UIApplication.sharedApplication.connectedScenes) {
             if (![s isKindOfClass:UIWindowScene.class]) continue;
@@ -414,10 +432,11 @@ void Core_Start(void) {
             tracer.lineWidth = 1;
             [espLayer.layer addSublayer:tracer];
         }
+    });
 
-        [Menu show];
-
-        rdy = true;
+    rdy = true;
+    ST(@"9 ready");
+    dispatch_sync(dispatch_get_main_queue(), ^{
         gLink = [CADisplayLink displayLinkWithTarget:[Ticker new] selector:@selector(tick)];
         [gLink addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
     });
