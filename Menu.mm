@@ -7,7 +7,7 @@
 @end
 
 @implementation VSwitch {
-    UIView *_knob; BOOL _anim;
+    UIView *_knob;
 }
 - (instancetype)init {
     if ((self = [super initWithFrame:CGRectMake(0, 0, 44, 26)])) {
@@ -16,10 +16,6 @@
         _knob = [[UIView alloc] initWithFrame:CGRectMake(3, 3, 20, 20)];
         _knob.backgroundColor = UIColor.whiteColor;
         _knob.layer.cornerRadius = 10;
-        _knob.layer.shadowColor = UIColor.blackColor.CGColor;
-        _knob.layer.shadowOpacity = .35;
-        _knob.layer.shadowRadius = 3;
-        _knob.layer.shadowOffset = CGSizeMake(0, 1);
         [self addSubview:_knob];
         [self addTarget:self action:@selector(tap) forControlEvents:UIControlEventTouchUpInside];
     }
@@ -36,13 +32,20 @@
 - (void)tap { self.on = !self.on; if (self.cb) self.cb(self.on); }
 @end
 
+@interface Menu (P)
++ (void)t1; + (void)t2; + (void)t3; + (void)t4;
++ (void)up; + (void)down;
++ (void)s0; + (void)l0; + (void)s1; + (void)l1; + (void)s2; + (void)l2;
+@end
+
 @implementation Menu
 
 static UIWindow *W;
 static UIButton *orb;
-static UIView *panel, *content;
+static UIView *panel;
+static UIScrollView *content;
 static UILabel *title;
-static int tab = -1;
+static CGFloat Y;
 
 + (void)show {
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -85,6 +88,8 @@ static int tab = -1;
 }
 
 + (void)open { panel.hidden = NO; [self tab:0]; }
++ (void)backTap { [self tab:0]; }
++ (void)closeTap { panel.hidden = YES; }
 
 + (void)build {
     panel = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 288, 430)];
@@ -135,11 +140,6 @@ static int tab = -1;
     content.showsVerticalScrollIndicator = NO;
     [panel addSubview:content];
 }
-
-+ (void)backTap { [self tab:0]; }
-+ (void)closeTap { panel.hidden = YES; }
-
-static CGFloat Y;
 
 static void section(NSString *t) {
     UILabel *l = [[UILabel alloc] initWithFrame:CGRectMake(16, Y, 256, 14)];
@@ -214,9 +214,12 @@ static void button(NSString *t, id target, SEL sel) {
 + (void)l1 { Core_LoadSlot(1); }
 + (void)s2 { Core_SaveSlot(2); }
 + (void)l2 { Core_LoadSlot(2); }
++ (void)t1 { [self tab:1]; }
++ (void)t2 { [self tab:2]; }
++ (void)t3 { [self tab:3]; }
++ (void)t4 { [self tab:4]; }
 
 + (void)tab:(int)t {
-    tab = t;
     for (UIView *v in content.subviews) [v removeFromSuperview];
     Y = 10;
 
@@ -273,7 +276,7 @@ static void button(NSString *t, id target, SEL sel) {
         row(@"اختفاء", @"إخفاء جسمك", &gC.invisible, ^(BOOL v){ Core_Invisible(v); });
         section(@"كاميرا");
         slider(@"زاوية الرؤية", &gC.camFov, 60, 130);
-        row(@"فتح FOV", @"تطبيق فوري", &gC.camFov, nil);
+        row(@"فتح FOV", @"تطبيق فوري", &gC.camFovOn, nil);
         title.text = @"بصريات";
     } else {
         section(@"عالم");
