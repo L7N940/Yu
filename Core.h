@@ -17,10 +17,10 @@ typedef struct { void *klass; void *monitor; void *bounds; size_t max_length; vo
 
 typedef struct {
     bool fly, speed, jump, infJump, noclip, antiFall;
-    bool aimbot, autoFire, nearest, head;
+    bool aimbot, autoFire, head;
     bool esp, espName, espDist, espLine, espHealth, invisible;
     bool noRecoil, noSpread, infAmmo, noReload, godMode;
-    bool timeScale, freeze, instantBuild, infMaterial, fpsUnlock;
+    bool timeScale, freeze, instantBuild, infMaterial, fpsUnlock, camFovOn;
     float speedMul, aimFov, aimSmooth, headOff, damage, fireRate;
     float camFov, timeVal, flySpeed, jumpPow, antiFallY;
 } CheatState;
