@@ -7,6 +7,8 @@
 #include <dlfcn.h>
 #include <math.h>
 
+#define SAFE_MODE 1
+
 extern "C" int DobbyHook(void *address, void *fake_func, void **out_origin_func);
 
 CheatState gC = { .speedMul = 2.0f, .aimFov = 40.0f, .aimSmooth = 14.0f,
@@ -305,6 +307,11 @@ static void hook_jump(void *s) {
 }
 
 void Core_Start(void) {
+#if SAFE_MODE
+    dispatch_async(dispatch_get_main_queue(), ^{ [Menu show]; });
+    return;
+#endif
+
     lib = dlopen("@executable_path/Frameworks/UnityFramework.framework/UnityFramework", RTLD_NOW);
     if (!lib) lib = dlopen("UnityFramework", RTLD_NOW);
     if (!lib) return;
