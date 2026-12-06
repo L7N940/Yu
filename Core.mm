@@ -1,15 +1,17 @@
 #import "Core.h"
 #import <UIKit/UIKit.h>
 #import <QuartzCore/QuartzCore.h>
+#include <stdint.h>
+#include <sys/types.h>
 #include <dlfcn.h>
 #include <math.h>
-#include "dobby.h"
+
+extern "C" int DobbyHook(void *address, void *fake_func, void **out_origin_func);
 
 CheatState gC = { .speedMul = 2.0f, .aimFov = 40.0f, .aimSmooth = 14.0f,
                   .headOff = 0.55f, .damage = 2.0f, .fireRate = 2.0f,
                   .camFov = 95.0f, .timeVal = 1.0f, .flySpeed = 7.0f, .jumpPow = 5.0f };
 
-// ---------- il2cpp ----------
 Il2CppDomain* (*i_domain)(void);
 const Il2CppAssembly** (*i_asm)(const Il2CppDomain*, size_t*);
 Il2CppImage* (*i_img)(const Il2CppAssembly*);
@@ -25,14 +27,17 @@ const char* (*i_c_name)(Il2CppClass*);
 Il2CppType* (*i_c_type)(Il2CppClass*);
 Il2CppObject* (*i_t_obj)(Il2CppType*);
 void (*i_attach)(Il2CppDomain*);
+FieldInfo* (*i_field)(Il2CppClass*, const char*);
+size_t (*i_off)(FieldInfo*);
 
 static void *lib;
 static bool ready;
 static void *S(const char *n) { void *p = lib ? dlsym(lib, n) : NULL; return p ? p : dlsym(RTLD_DEFAULT, n); }
-#define B(x) x = (void*)S(#x)
+#define B(x) x = (__typeof__(x))S(#x)
 
 static Il2CppImage* Img(const char *n) {
-    size_t c = 0; Il2CppDomain *d = i_domain ? i_domain() : NULL;
+    size_t c = 0;
+    Il2CppDomain *d = i_domain ? i_domain() : NULL;
     if (!d || !i_asm) return NULL;
     const Il2CppAssembly **a = i_asm(d, &c);
     for (size_t i = 0; i < c; i++) {
@@ -67,12 +72,13 @@ static void *FindM(const char *cls, const char *meth, int argc) {
     return NULL;
 }
 
-// ---------- كيانات ----------
 static Il2CppClass *k_Tr, *k_Comp, *k_Coll, *k_Rend, *k_Cam, *k_Obj, *k_Quat, *k_Time, *k_App, *k_Player;
 static void *m_tr, *m_gp, *m_sp, *m_fw, *m_sr, *m_look, *m_w2s, *m_cam, *m_find, *m_getc,
-            *m_setEn, *m_setRendEn, *m_getHp, *m_getMaxHp, *m_getFov, *m_setFov, *m_setFps,
-            *m_setTS, *m_dt, *m_shoot, *m_jump, *m_ammo, *m_reload, *m_recoil, *m_spread, *m_dmg;
-static void *o_sp, *o_gp, *o_dt, *o_ammo, *o_hp, *o_reload, *o_recoil, *o_spread, *o_dmg, *o_fire, *o_jump;
+            *m_setEn, *m_setRendEn, *m_getHp, *m_getMaxHp, *m_setFov, *m_setFps,
+            *m_setTS, *m_dt, *m_shoot, *m_jump, *m_ammo, *m_reload, *m_recoil, *m_spread, *m_dmg,
+            *m_fire, *m_canBuild, *m_material;
+static void *o_sp, *o_gp, *o_dt, *o_ammo, *o_hp, *o_reload, *o_recoil, *o_spread, *o_dmg, *o_fire,
+            *o_jump, *o_canBuild, *o_material;
 
 static Il2CppObject *me, *myTr, *myColl, *myRend;
 static bool rdy;
@@ -80,17 +86,18 @@ static float flyY;
 static Vector3 slot[3];
 static double lastTick, lastFire, lastRefresh;
 static const Vector3 UP = {0, 1, 0};
+static bool lastNoclip;
 
 static Il2CppObject* FindLocal(void) {
     if (!k_Player || !m_find) return NULL;
     Il2CppObject *t = i_t_obj(i_c_type(k_Player));
     Il2CppArray *a = ((Il2CppArray*(*)(void*,void*))m_find)(NULL, t);
     if (!a) return NULL;
-    const char *f[] = {"isLocalPlayer","IsLocalPlayer","isMine","IsLocal","isOwner","isLocalPlayer_","Local"};
-    for (int i = 0; i < 7; i++) {
-        FieldInfo *fi = ((FieldInfo*(*)(Il2CppClass*,const char*))S("il2cpp_class_get_field_from_name"))(k_Player, f[i]);
+    const char *f[] = {"isLocalPlayer","IsLocalPlayer","isMine","IsLocal","isOwner","Local"};
+    for (int i = 0; i < 6; i++) {
+        FieldInfo *fi = i_field(k_Player, f[i]);
         if (!fi) continue;
-        size_t off = ((size_t(*)(FieldInfo*))S("il2cpp_field_get_offset"))(fi);
+        size_t off = i_off(fi);
         for (size_t j = 0; j < a->max_length; j++)
             if (a->vector[j] && *(bool*)((char*)a->vector[j] + off)) return a->vector[j];
     }
@@ -109,7 +116,6 @@ static void Refresh(void) {
     if (m_getc && k_Rend) myRend = ((void*(*)(void*,void*))m_getc)(p, i_t_obj(i_c_type(k_Rend)));
 }
 
-// ---------- ESP ----------
 @interface EspBox : UIView
 @property (nonatomic, strong) UILabel *nm, *ds;
 @property (nonatomic, strong) UIView *hp;
@@ -122,7 +128,7 @@ static NSMutableArray<EspBox*> *boxes;
 static CAShapeLayer *tracer;
 
 static void EspDraw(void) {
-    if (!boxes) return;
+    if (!boxes || !espWin) return;
     if (!gC.esp || !k_Cam || !m_cam || !m_w2s || !k_Player) {
         for (EspBox *b in boxes) b.hidden = YES;
         tracer.path = nil;
@@ -185,8 +191,8 @@ static void EspDraw(void) {
         b.ds.text = gC.espDist ? [NSString stringWithFormat:@"%.0fm", p.z] : @"";
 
         b.hp.hidden = !gC.espHealth;
-        if (gC.espHealth && m_getHp && m_getMaxHp) {
-            float hp = ((float(*)(void*))o_hp ? ((float(*)(void*))o_hp)(e) : ((float(*)(void*))m_getHp)(e));
+        if (gC.espHealth && o_hp && m_getMaxHp) {
+            float hp = ((float(*)(void*))o_hp)(e);
             float mx = ((float(*)(void*))m_getMaxHp)(e);
             float r2 = mx > 0 ? MAX(0.02f, MIN(1.0f, hp / mx)) : 1.0f;
             b.hp.frame = CGRectMake(-5, 0, 3, r.size.height * r2);
@@ -202,7 +208,6 @@ static void EspDraw(void) {
     CGPathRelease(path);
 }
 
-// ---------- الهوكات ----------
 static float hook_dt(void) {
     float dt = ((float(*)(void))o_dt)();
     if (!rdy) return dt;
@@ -213,6 +218,10 @@ static float hook_dt(void) {
         Refresh();
         if (!myTr) return dt;
 
+        if (gC.noclip != lastNoclip) {
+            lastNoclip = gC.noclip;
+            if (myColl && m_setEn) ((void(*)(void*,bool))m_setEn)(myColl, !lastNoclip);
+        }
         if (gC.fly) {
             Vector3 p = ((Vector3(*)(void*))o_gp)(myTr);
             p.y = flyY;
@@ -226,8 +235,8 @@ static float hook_dt(void) {
             lastFire = n;
             ((void(*)(void*))m_jump)(me);
         }
-        if (gC.camFov && m_setFov) {
-            Il2CppObject *c = m_cam ? ((void*(*)(void))m_cam)() : NULL;
+        if (gC.camFovOn && m_setFov && m_cam) {
+            Il2CppObject *c = ((void*(*)(void))m_cam)();
             if (c) ((void(*)(void*,float))m_setFov)(c, gC.camFov);
         }
         if (gC.timeScale && m_setTS) ((void(*)(float))m_setTS)(gC.freeze ? 0.0f : gC.timeVal);
@@ -254,7 +263,6 @@ static float hook_dt(void) {
             }
             if (hit && m_look) {
                 Quaternion q = ((Quaternion(*)(Vector3,Vector3))m_look)(bd, UP);
-                Quaternion cur = ((Quaternion(*)(void*))S("il2cpp") ? ((Quaternion(*)(void*))S("__none"))(NULL) : cur);
                 ((void(*)(void*,Quaternion))m_sr)(myTr, q);
                 if (gC.autoFire && m_shoot && n - lastFire > 0.10) {
                     lastFire = n;
@@ -283,14 +291,23 @@ static void hook_recoil(void *s, float v) { ((void(*)(void*,float))o_recoil)(s, 
 static void hook_spread(void *s, float v) { ((void(*)(void*,float))o_spread)(s, gC.noSpread ? 0.0f : v); }
 static void hook_dmg(void *s, float v) { ((void(*)(void*,float))o_dmg)(s, v * gC.damage); }
 static float hook_fire(void *s) { return ((float(*)(void*))o_fire)(s) / MAX(gC.fireRate, 0.01f); }
-static void hook_jump(void *s) { ((void(*)(void*))o_jump)(s); }
+static bool hook_build(void *s) { return gC.instantBuild ? true : ((bool(*)(void*))o_canBuild)(s); }
+static int hook_material(void *s) { return gC.infMaterial ? 9999 : ((int(*)(void*))o_material)(s); }
+static void hook_jump(void *s) {
+    ((void(*)(void*))o_jump)(s);
+    if (gC.jump && myTr && o_gp && o_sp) {
+        Vector3 p = ((Vector3(*)(void*))o_gp)(myTr);
+        p.y += gC.jumpPow;
+        ((void(*)(void*,Vector3))o_sp)(myTr, p);
+    }
+}
 
-// ---------- البدء ----------
 void Core_Start(void) {
     lib = dlopen("@executable_path/Frameworks/UnityFramework.framework/UnityFramework", RTLD_NOW);
     if (!lib) lib = dlopen("UnityFramework", RTLD_NOW);
     B(i_domain); B(i_asm); B(i_img); B(i_img_name); B(i_img_count); B(i_img_class); B(i_class);
-    B(i_method); B(i_methods); B(i_m_name); B(i_m_params); B(i_c_name); B(i_c_type); B(i_t_obj); B(i_attach);
+    B(i_method); B(i_methods); B(i_m_name); B(i_m_params); B(i_c_name); B(i_c_type); B(i_t_obj);
+    B(i_attach); B(i_field); B(i_off);
     if (!i_domain || !i_asm) return;
 
     for (int i = 0; i < 800 && !i_domain(); i++) usleep(100000);
@@ -318,7 +335,6 @@ void Core_Start(void) {
     m_look = M(k_Quat, "LookRotation", 2);
     m_w2s = M(k_Cam, "WorldToScreenPoint", 1);
     m_cam = M(k_Cam, "get_main", 0);
-    m_getFov = M(k_Cam, "get_fieldOfView", 0);
     m_setFov = M(k_Cam, "set_fieldOfView", 1);
     m_find = M(k_Obj, "FindObjectsOfType", 1);
     m_getc = M(k_Comp, "GetComponent", 1);
@@ -328,7 +344,6 @@ void Core_Start(void) {
     m_setTS = M(k_Time, "set_timeScale", 1);
     m_dt = M(k_Time, "get_deltaTime", 0);
 
-    // ⚠️ أسماء كلاسات اللاعب — بدّلها لو الـ ESP/الايم بوت ما اشتغل
     const char *pc[] = {"LocalPlayer","PlayerController","Player","Character","FPController","BP_Player","Hero"};
     for (int i = 0; i < 7 && !k_Player; i++) k_Player = i_class(ac, "", pc[i]);
     if (!k_Player) k_Player = i_class(ac, "Game", "Player");
@@ -342,13 +357,15 @@ void Core_Start(void) {
         if (!m_getHp) m_getHp = M(k_Player, "get_Health", 0);
         m_getMaxHp = M(k_Player, "get_maxHealth", 0);
     }
-    m_ammo  = FindM("Weapon", "get_ammo", 0);
-    m_reload= FindM("Weapon", "Reload", 0);
-    m_recoil= FindM("Weapon", "Recoil", 1);
-    m_spread= FindM("Weapon", "Spread", 1);
-    m_dmg   = FindM("Player", "TakeDamage", 1);
+    m_ammo = FindM("Weapon", "get_ammo", 0);
+    m_reload = FindM("Weapon", "Reload", 0);
+    m_recoil = FindM("Weapon", "Recoil", 1);
+    m_spread = FindM("Weapon", "Spread", 1);
+    m_dmg = FindM("Player", "TakeDamage", 1);
     if (!m_dmg) m_dmg = FindM("Health", "TakeDamage", 1);
-    m_fire  = FindM("Weapon", "get_fireRate", 0);
+    m_fire = FindM("Weapon", "get_fireRate", 0);
+    m_canBuild = FindM("Build", "CanBuild", 0);
+    m_material = FindM("Build", "get_material", 0);
 
     if (m_sp && m_gp) DobbyHook(m_sp, (void*)hook_sp, &o_sp);
     if (m_gp) o_gp = m_gp;
@@ -360,21 +377,24 @@ void Core_Start(void) {
     if (m_dmg) DobbyHook(m_dmg, (void*)hook_dmg, &o_dmg);
     if (m_fire) DobbyHook(m_fire, (void*)hook_fire, &o_fire);
     if (m_jump) DobbyHook(m_jump, (void*)hook_jump, &o_jump);
-    if (m_dt) DobbyHook(m_dt, (void*)hook_dt, (void**)&o_dt);
+    if (m_canBuild) DobbyHook(m_canBuild, (void*)hook_build, &o_canBuild);
+    if (m_material) DobbyHook(m_material, (void*)hook_material, &o_material);
+    if (m_dt) DobbyHook(m_dt, (void*)hook_dt, &o_dt);
 
-    espWin = [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
-    espWin.windowLevel = UIWindowLevelStatusBar + 50;
-    espWin.backgroundColor = UIColor.clearColor;
-    espWin.userInteractionEnabled = NO;
-    espWin.rootViewController = [UIViewController new];
-    espWin.hidden = NO;
-
-    tracer = [CAShapeLayer layer];
-    tracer.strokeColor = [UIColor colorWithRed:.3 green:1 blue:.45 alpha:.8].CGColor;
-    tracer.fillColor = UIColor.clearColor.CGColor;
-    tracer.lineWidth = 1;
-    [espWin.layer addSublayer:tracer];
     boxes = [NSMutableArray array];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        espWin = [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
+        espWin.windowLevel = UIWindowLevelStatusBar + 50;
+        espWin.backgroundColor = UIColor.clearColor;
+        espWin.userInteractionEnabled = NO;
+        espWin.rootViewController = [UIViewController new];
+        espWin.hidden = NO;
+        tracer = [CAShapeLayer layer];
+        tracer.strokeColor = [UIColor colorWithRed:.3 green:1 blue:.45 alpha:.8].CGColor;
+        tracer.fillColor = UIColor.clearColor.CGColor;
+        tracer.lineWidth = 1;
+        [espWin.layer addSublayer:tracer];
+    });
 
     rdy = true;
 }
