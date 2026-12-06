@@ -53,6 +53,7 @@ static UIButton *orb;
 static UIView *panel;
 static UIScrollView *content;
 static UILabel *title;
+static UILabel *status;
 static CGFloat Y;
 
 + (UIWindow *)keyWin {
@@ -65,6 +66,8 @@ static CGFloat Y;
     if (!w) w = UIApplication.sharedApplication.windows.firstObject;
     return w;
 }
+
++ (void)status:(NSString *)s { if (status) status.text = s; }
 
 + (void)show {
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -136,16 +139,21 @@ static CGFloat Y;
     [panel addSubview:head];
     [head addGestureRecognizer:[[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(drag:)]];
 
-    title = [[UILabel alloc] initWithFrame:CGRectMake(14, 9, 150, 20)];
+    title = [[UILabel alloc] initWithFrame:CGRectMake(14, 8, 150, 20)];
     title.text = @"BUILD NOW";
     title.textColor = UIColor.whiteColor;
     title.font = [UIFont systemFontOfSize:13 weight:UIFontWeightHeavy];
     [head addSubview:title];
-    UILabel *sub = [[UILabel alloc] initWithFrame:CGRectMake(14, 27, 150, 14)];
-    sub.text = @"Venice Engine • v1.1";
+    UILabel *sub = [[UILabel alloc] initWithFrame:CGRectMake(14, 26, 150, 14)];
+    sub.text = @"Venice Engine • v1.2";
     sub.textColor = [UIColor colorWithWhite:1 alpha:.45];
     sub.font = [UIFont systemFontOfSize:9 weight:UIFontWeightMedium];
     [head addSubview:sub];
+
+    status = [[UILabel alloc] initWithFrame:CGRectMake(14, 39, 165, 11)];
+    status.textColor = [UIColor colorWithRed:1 green:.65 blue:.2 alpha:1];
+    status.font = [UIFont systemFontOfSize:8 weight:UIFontWeightBold];
+    [head addSubview:status];
 
     UIButton *back = [UIButton buttonWithType:UIButtonTypeSystem];
     back.frame = CGRectMake(192, 10, 34, 32);
