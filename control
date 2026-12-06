@@ -1,0 +1,8 @@
+Package: com.venice.bngmenu
+Name: BNG Menu
+Version: 1.0
+Architecture: iphoneos-arm
+Description: Mod menu for BuildNow GG
+Maintainer: Venice
+Author: Venice
+Section: Tweaks
