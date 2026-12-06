@@ -1,19 +1,6 @@
 #import "Menu.h"
 #import "Core.h"
 
-@interface PassView : UIView @end
-@implementation PassView
-- (UIView *)hitTest:(CGPoint)p withEvent:(UIEvent *)e {
-    UIView *v = [super hitTest:p withEvent:e];
-    return v == self ? nil : v;
-}
-@end
-
-@interface PassVC : UIViewController @end
-@implementation PassVC
-- (void)loadView { self.view = [[PassView alloc] initWithFrame:[UIScreen mainScreen].bounds]; }
-@end
-
 @interface VSwitch : UIControl
 @property (nonatomic) BOOL on;
 @property (nonatomic, copy) void (^cb)(BOOL);
@@ -55,66 +42,88 @@
 + (void)backTap;
 + (void)closeTap;
 + (void)drag:(UIPanGestureRecognizer *)g;
++ (void)place;
++ (UIWindow *)keyWin;
 @end
 
 @implementation Menu
 
-static UIWindow *W;
+static UIWindow *host;
 static UIButton *orb;
 static UIView *panel;
 static UIScrollView *content;
 static UILabel *title;
 static CGFloat Y;
 
++ (UIWindow *)keyWin {
+    UIWindow *w = nil;
+    for (UIScene *s in UIApplication.sharedApplication.connectedScenes) {
+        if (![s isKindOfClass:UIWindowScene.class]) continue;
+        for (UIWindow *x in ((UIWindowScene *)s).windows) if (x.isKeyWindow) { w = x; break; }
+    }
+    if (!w) w = UIApplication.sharedApplication.keyWindow;
+    if (!w) w = UIApplication.sharedApplication.windows.firstObject;
+    return w;
+}
+
 + (void)show {
     dispatch_async(dispatch_get_main_queue(), ^{
-        if (W) return;
-        W = [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
-        W.windowLevel = UIWindowLevelAlert + 200;
-        W.backgroundColor = UIColor.clearColor;
-        W.rootViewController = [PassVC new];
-        W.hidden = NO;
+        if (orb) return;
+        host = [self keyWin];
+        if (!host) return;
 
         orb = [UIButton buttonWithType:UIButtonTypeCustom];
-        orb.frame = CGRectMake(W.bounds.size.width - 68, 140, 52, 52);
-        orb.layer.cornerRadius = 26;
+        orb.frame = CGRectMake(host.bounds.size.width - 66, 150, 50, 50);
+        orb.layer.cornerRadius = 25;
         orb.layer.shadowColor = [UIColor colorWithRed:.2 green:.6 blue:1 alpha:1].CGColor;
-        orb.layer.shadowOpacity = .8;
-        orb.layer.shadowRadius = 10;
+        orb.layer.shadowOpacity = .9;
+        orb.layer.shadowRadius = 9;
         CAGradientLayer *g = [CAGradientLayer layer];
-        g.frame = orb.bounds; g.cornerRadius = 26;
+        g.frame = orb.bounds; g.cornerRadius = 25;
         g.colors = @[(id)[UIColor colorWithRed:.12 green:.45 blue:1 alpha:1].CGColor,
                      (id)[UIColor colorWithRed:.55 green:.2 blue:1 alpha:1].CGColor];
         [orb.layer addSublayer:g];
         [orb setTitle:@"⚡" forState:UIControlStateNormal];
-        orb.titleLabel.font = [UIFont systemFontOfSize:24];
+        orb.titleLabel.font = [UIFont systemFontOfSize:23];
         [orb addTarget:self action:@selector(open) forControlEvents:UIControlEventTouchUpInside];
-        [W addSubview:orb];
+        [host addSubview:orb];
 
         UIPanGestureRecognizer *p = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(drag:)];
         [orb addGestureRecognizer:p];
 
         [self build];
-        [W addSubview:panel];
+        [host addSubview:panel];
         panel.hidden = YES;
     });
 }
 
 + (void)drag:(UIPanGestureRecognizer*)g {
-    CGPoint t = [g translationInView:W];
-    orb.center = CGPointMake(orb.center.x + t.x, orb.center.y + t.y);
-    [g setTranslation:CGPointZero inView:W];
-    panel.center = orb.center;
+    CGPoint t = [g translationInView:host];
+    CGPoint c = CGPointMake(orb.center.x + t.x, orb.center.y + t.y);
+    c.x = MAX(34, MIN(c.x, host.bounds.size.width - 34));
+    c.y = MAX(70, MIN(c.y, host.bounds.size.height - 70));
+    orb.center = c;
+    [g setTranslation:CGPointZero inView:host];
+    [self place];
 }
 
-+ (void)open { panel.hidden = NO; [self tab:0]; }
++ (void)place {
+    if (panel.hidden) return;
+    CGFloat w = panel.bounds.size.width, h = panel.bounds.size.height;
+    CGFloat x = orb.center.x - w / 2;
+    CGFloat y = orb.center.y - 30;
+    x = MAX(8, MIN(x, host.bounds.size.width - w - 8));
+    y = MAX(54, MIN(y, host.bounds.size.height - h - 30));
+    panel.frame = CGRectMake(x, y, w, h);
+}
+
++ (void)open { panel.hidden = NO; [self tab:0]; [self place]; }
 + (void)backTap { [self tab:0]; }
 + (void)closeTap { panel.hidden = YES; }
 
 + (void)build {
-    panel = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 288, 430)];
-    panel.center = orb.center;
-    panel.layer.cornerRadius = 22;
+    panel = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 270, 420)];
+    panel.layer.cornerRadius = 20;
     panel.layer.borderWidth = 1;
     panel.layer.borderColor = [UIColor colorWithWhite:1 alpha:.16].CGColor;
     panel.clipsToBounds = YES;
@@ -123,46 +132,47 @@ static CGFloat Y;
     blur.frame = panel.bounds;
     [panel addSubview:blur];
 
-    UIView *head = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 288, 52)];
+    UIView *head = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 270, 52)];
     [panel addSubview:head];
-    UIPanGestureRecognizer *hp = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(drag:)];
-    [head addGestureRecognizer:hp];
+    [head addGestureRecognizer:[[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(drag:)]];
 
-    title = [[UILabel alloc] initWithFrame:CGRectMake(16, 8, 200, 20)];
+    title = [[UILabel alloc] initWithFrame:CGRectMake(14, 9, 150, 20)];
     title.text = @"BUILD NOW";
     title.textColor = UIColor.whiteColor;
-    title.font = [UIFont systemFontOfSize:14 weight:UIFontWeightHeavy];
+    title.font = [UIFont systemFontOfSize:13 weight:UIFontWeightHeavy];
     [head addSubview:title];
-    UILabel *sub = [[UILabel alloc] initWithFrame:CGRectMake(16, 26, 200, 14)];
-    sub.text = @"Venice Engine • v1.0";
+    UILabel *sub = [[UILabel alloc] initWithFrame:CGRectMake(14, 27, 150, 14)];
+    sub.text = @"Venice Engine • v1.1";
     sub.textColor = [UIColor colorWithWhite:1 alpha:.45];
     sub.font = [UIFont systemFontOfSize:9 weight:UIFontWeightMedium];
     [head addSubview:sub];
 
     UIButton *back = [UIButton buttonWithType:UIButtonTypeSystem];
-    back.frame = CGRectMake(224, 10, 32, 32);
-    [back setImage:[UIImage systemImageNamed:@"chevron.left"] forState:UIControlStateNormal];
+    back.frame = CGRectMake(192, 10, 34, 32);
+    [back setImage:[UIImage systemImageNamed:@"chevron.backward"] forState:UIControlStateNormal];
     back.tintColor = UIColor.whiteColor;
-    back.backgroundColor = [UIColor colorWithWhite:1 alpha:.12];
+    back.backgroundColor = [UIColor colorWithWhite:1 alpha:.14];
     back.layer.cornerRadius = 16;
     [back addTarget:self action:@selector(backTap) forControlEvents:UIControlEventTouchUpInside];
     [head addSubview:back];
 
     UIButton *close = [UIButton buttonWithType:UIButtonTypeSystem];
-    close.frame = CGRectMake(258, 10, 24, 32);
+    close.frame = CGRectMake(230, 10, 32, 32);
     [close setTitle:@"✕" forState:UIControlStateNormal];
-    close.tintColor = [UIColor colorWithWhite:1 alpha:.6];
+    close.tintColor = [UIColor colorWithWhite:1 alpha:.7];
+    close.backgroundColor = [UIColor colorWithWhite:1 alpha:.08];
+    close.layer.cornerRadius = 16;
     close.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightBold];
     [close addTarget:self action:@selector(closeTap) forControlEvents:UIControlEventTouchUpInside];
     [head addSubview:close];
 
-    content = [[UIScrollView alloc] initWithFrame:CGRectMake(0, 52, 288, 378)];
+    content = [[UIScrollView alloc] initWithFrame:CGRectMake(0, 52, 270, 368)];
     content.showsVerticalScrollIndicator = NO;
     [panel addSubview:content];
 }
 
 static void section(NSString *t) {
-    UILabel *l = [[UILabel alloc] initWithFrame:CGRectMake(16, Y, 256, 14)];
+    UILabel *l = [[UILabel alloc] initWithFrame:CGRectMake(14, Y, 242, 14)];
     l.text = [t uppercaseString];
     l.textColor = [UIColor colorWithRed:.45 green:.72 blue:1 alpha:1];
     l.font = [UIFont systemFontOfSize:9 weight:UIFontWeightHeavy];
@@ -171,22 +181,22 @@ static void section(NSString *t) {
 }
 
 static void row(NSString *t, NSString *s, bool *flag, void (^side)(BOOL)) {
-    UIView *r = [[UIView alloc] initWithFrame:CGRectMake(10, Y, 268, 44)];
-    r.backgroundColor = [UIColor colorWithWhite:1 alpha:.06];
+    UIView *r = [[UIView alloc] initWithFrame:CGRectMake(8, Y, 254, 44)];
+    r.backgroundColor = [UIColor colorWithWhite:1 alpha:.07];
     r.layer.cornerRadius = 11;
     [content addSubview:r];
 
-    UILabel *l = [[UILabel alloc] initWithFrame:CGRectMake(12, 7, 190, 16)];
+    UILabel *l = [[UILabel alloc] initWithFrame:CGRectMake(11, 7, 175, 16)];
     l.text = t; l.textColor = UIColor.whiteColor;
     l.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
     [r addSubview:l];
 
-    UILabel *d = [[UILabel alloc] initWithFrame:CGRectMake(12, 23, 190, 13)];
+    UILabel *d = [[UILabel alloc] initWithFrame:CGRectMake(11, 23, 175, 13)];
     d.text = s; d.textColor = [UIColor colorWithWhite:1 alpha:.4];
     d.font = [UIFont systemFontOfSize:9];
     [r addSubview:d];
 
-    VSwitch *sw = [[VSwitch alloc] initWithFrame:CGRectMake(212, 9, 44, 26)];
+    VSwitch *sw = [[VSwitch alloc] initWithFrame:CGRectMake(200, 9, 44, 26)];
     sw.on = *flag;
     sw.cb = ^(BOOL v) { *flag = v; if (side) side(v); };
     [r addSubview:sw];
@@ -194,15 +204,15 @@ static void row(NSString *t, NSString *s, bool *flag, void (^side)(BOOL)) {
 }
 
 static void slider(NSString *t, float *v, float mn, float mx) {
-    UIView *r = [[UIView alloc] initWithFrame:CGRectMake(10, Y, 268, 54)];
-    r.backgroundColor = [UIColor colorWithWhite:1 alpha:.06];
+    UIView *r = [[UIView alloc] initWithFrame:CGRectMake(8, Y, 254, 54)];
+    r.backgroundColor = [UIColor colorWithWhite:1 alpha:.07];
     r.layer.cornerRadius = 11;
     [content addSubview:r];
-    UILabel *l = [[UILabel alloc] initWithFrame:CGRectMake(12, 6, 200, 16)];
+    UILabel *l = [[UILabel alloc] initWithFrame:CGRectMake(11, 6, 190, 16)];
     l.text = t; l.textColor = UIColor.whiteColor;
     l.font = [UIFont systemFontOfSize:11 weight:UIFontWeightSemibold];
     [r addSubview:l];
-    UISlider *sl = [[UISlider alloc] initWithFrame:CGRectMake(12, 24, 244, 24)];
+    UISlider *sl = [[UISlider alloc] initWithFrame:CGRectMake(11, 24, 232, 24)];
     sl.minimumValue = mn; sl.maximumValue = mx; sl.value = *v;
     sl.minimumTrackTintColor = [UIColor colorWithRed:.25 green:.62 blue:1 alpha:1];
     [sl addAction:[UIAction actionWithHandler:^(UIAction *a){ *v = sl.value; }]
@@ -213,7 +223,7 @@ static void slider(NSString *t, float *v, float mn, float mx) {
 
 static void button(NSString *t, id target, SEL sel) {
     UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
-    b.frame = CGRectMake(10, Y, 268, 38);
+    b.frame = CGRectMake(8, Y, 254, 38);
     b.backgroundColor = [UIColor colorWithRed:.22 green:.55 blue:1 alpha:.28];
     b.layer.cornerRadius = 11;
     b.layer.borderWidth = 1;
@@ -309,7 +319,7 @@ static void button(NSString *t, id target, SEL sel) {
         row(@"فتح FPS", @"120 فريم", &gC.fpsUnlock, nil);
         title.text = @"عالم";
     }
-    content.contentSize = CGSizeMake(288, Y + 20);
+    content.contentSize = CGSizeMake(270, Y + 20);
 }
 
 @end
