@@ -7,7 +7,7 @@
 #include <dlfcn.h>
 #include <math.h>
 
-#define SAFE_MODE 1
+#define SAFE_MODE 0
 
 extern "C" int DobbyHook(void *address, void *fake_func, void **out_origin_func);
 
@@ -87,7 +87,7 @@ static void *o_sp, *o_gp, *o_ammo, *o_hp, *o_reload, *o_recoil, *o_spread, *o_dm
 static Il2CppObject *me, *myTr, *myColl, *myRend;
 static float flyY;
 static Vector3 slot[3];
-static double lastTick, lastFire, lastRefresh;
+static double lastFire, lastRefresh;
 static const Vector3 UP = {0, 1, 0};
 static bool lastNoclip;
 static CADisplayLink *gLink;
@@ -127,12 +127,12 @@ static void Refresh(void) {
 @implementation EspBox
 @end
 
-static UIWindow *espWin;
+static UIView *espLayer;
 static NSMutableArray<EspBox*> *boxes;
 static CAShapeLayer *tracer;
 
 static void EspDraw(void) {
-    if (!boxes || !espWin) return;
+    if (!boxes || !espLayer) return;
     if (!gC.esp || !k_Cam || !m_cam || !m_w2s || !k_Player || !m_find) {
         for (EspBox *b in boxes) b.hidden = YES;
         tracer.path = nil;
@@ -140,7 +140,7 @@ static void EspDraw(void) {
     }
     Il2CppObject *cam = ((void*(*)(void))m_cam)();
     if (!cam) return;
-    CGSize sc = [UIScreen mainScreen].bounds.size;
+    CGSize sc = espLayer.bounds.size;
     CGFloat s = [UIScreen mainScreen].scale;
     CGMutablePathRef path = CGPathCreateMutable();
 
@@ -179,7 +179,7 @@ static void EspDraw(void) {
             b.hp = [UIView new];
             b.hp.backgroundColor = [UIColor colorWithRed:.2 green:1 blue:.3 alpha:.9];
             [b addSubview:b.hp];
-            [espWin addSubview:b];
+            [espLayer addSubview:b];
             [boxes addObject:b];
         }
         b.hidden = NO;
@@ -395,16 +395,25 @@ void Core_Start(void) {
     boxes = [NSMutableArray array];
 
     dispatch_async(dispatch_get_main_queue(), ^{
-        espWin = [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
-        espWin.windowLevel = UIWindowLevelStatusBar + 50;
-        espWin.backgroundColor = UIColor.clearColor;
-        espWin.rootViewController = [UIViewController new];
-        espWin.hidden = NO;
-        tracer = [CAShapeLayer layer];
-        tracer.strokeColor = [UIColor colorWithRed:.3 green:1 blue:.45 alpha:.8].CGColor;
-        tracer.fillColor = UIColor.clearColor.CGColor;
-        tracer.lineWidth = 1;
-        [espWin.layer addSublayer:tracer];
+        UIWindow *kw = nil;
+        for (UIScene *s in UIApplication.sharedApplication.connectedScenes) {
+            if (![s isKindOfClass:UIWindowScene.class]) continue;
+            for (UIWindow *x in ((UIWindowScene *)s).windows) if (x.isKeyWindow) { kw = x; break; }
+        }
+        if (!kw) kw = UIApplication.sharedApplication.keyWindow;
+        if (!kw) kw = UIApplication.sharedApplication.windows.firstObject;
+        if (kw) {
+            espLayer = [[UIView alloc] initWithFrame:kw.bounds];
+            espLayer.userInteractionEnabled = NO;
+            espLayer.backgroundColor = UIColor.clearColor;
+            espLayer.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+            [kw addSubview:espLayer];
+            tracer = [CAShapeLayer layer];
+            tracer.strokeColor = [UIColor colorWithRed:.3 green:1 blue:.45 alpha:.8].CGColor;
+            tracer.fillColor = UIColor.clearColor.CGColor;
+            tracer.lineWidth = 1;
+            [espLayer.layer addSublayer:tracer];
+        }
 
         [Menu show];
 
